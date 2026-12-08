@@ -685,10 +685,16 @@ function analyzeSession(convId, store, options = {}) {
         : makePreview(answerText || thinkingText || '(empty)', 100);
 
       const deltaFromPrev = prevActualPrompt > 0 ? reqTotal - prevActualPrompt : reqTotal;
+      const stepThroughput = (modelDurationMs >= 100 && outTok > 0)
+        ? Math.round(outTok / (modelDurationMs / 1000))
+        : 0;
+      const prevReqObj = requests.length > 0 ? requests[requests.length - 1] : null;
+      const isTurnOpener = !prevReqObj || prevReqObj.turn !== turnIndex;
       requests.push({
         seq: reqSeq,
         step: stepIdx,
         turn: turnIndex,
+        isTurnOpener,
         time: stepMs,
         model,
         contextWindow: meta.ctx,
@@ -703,9 +709,11 @@ function analyzeSession(convId, store, options = {}) {
         cacheHitRate: actualPrompt > 0 ? Math.round((cacheTok / actualPrompt) * 1000) / 10 : null,
         costUsd: stepCostUsd,
         durationMs: modelDurationMs,
+        throughput: stepThroughput,
         brief: {
           user: currentTurnUserPreview || makePreview(firstUserText, 90),
           incoming: pendingIncomingForBrief.slice(-4),
+          thinking: makePreview(thinkingText, 110),
           response: respBrief,
           toolNames: callNames,
         },

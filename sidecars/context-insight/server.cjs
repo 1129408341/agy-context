@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   defaultRange: '30d',
   defaultGranularity: 'step',
   defaultTimelineMode: 'total',
+  defaultMetricCurve: 'duration',
   overviewAutoSteps: 150,
   currency: 'usd',
   showDurationCurve: true,
@@ -419,7 +420,7 @@ class AgyContextServer {
       sendJson(res, 200, {
         ok: true,
         plugin: PLUGIN_ID,
-        version: '1.2.0',
+        version: '1.3.0',
         appDataDir: this.appDataDir,
         conversationsCount: ids.length,
         activeConversationId: this.pickDefaultConversationId(urlObj.searchParams.get('conversationId') || ''),

@@ -78,6 +78,12 @@
       resetZoom: '重置缩放',
       zoomHint: '滚轮缩放',
       durCurve: '耗时曲线',
+      metricNone: '无曲线',
+      metricDuration: '耗时曲线',
+      metricThroughput: '吞吐 (tok/s)',
+      metricCache: '缓存命中 (%)',
+      setMetricCurve: '时间线默认指标曲线',
+      subagents: '子 Agent',
       stepBrief: '步骤摘要',
       pinnedStep: '已固定步骤',
       currentView: '当前最新',
@@ -203,6 +209,12 @@
       resetZoom: 'Reset Zoom',
       zoomHint: 'Wheel to zoom',
       durCurve: 'Duration',
+      metricNone: 'No Curve',
+      metricDuration: 'Duration',
+      metricThroughput: 'Throughput (tok/s)',
+      metricCache: 'Cache Hit (%)',
+      setMetricCurve: 'Default Timeline Curve Metric',
+      subagents: 'Subagents',
       stepBrief: 'Step Brief',
       pinnedStep: 'Pinned Step',
       currentView: 'Latest',
@@ -285,6 +297,7 @@
       defaultRange: '30d',
       defaultGranularity: 'step',
       defaultTimelineMode: 'total',
+      defaultMetricCurve: 'duration',
       overviewAutoSteps: 150,
       currency: 'usd',
       showDurationCurve: true,
@@ -305,6 +318,7 @@
     ovZoomStart: 0,
     ovZoomEnd: null,
     tlLastScrollLeft: null,
+    metricCurve: 'duration',
     showDur: true,
     pinnedSeq: null,
     browserMode: 'cat', // cat | dna
@@ -701,7 +715,7 @@
         const y = isPos ? midY - h : midY;
         const fill = isPos ? '#3b82f6' : '#10b981';
         const isPinned = state.pinnedSeq === r.seq;
-        bars += `<g class="agy-tl-bar-group ${isPinned ? 'pinned' : ''}" data-pin-seq="${r.seq}" data-tip="Step #${r.seq} (Turn ${r.turn}) · Δ ${d >= 0 ? '+' : ''}${fmtTok(d)} · Total ${fmtTok(r.total)}">
+        bars += `<g class="agy-tl-bar-group ${isPinned ? 'pinned' : ''}" data-pin-seq="${r.seq}" data-step-tip="${r.seq}" data-step-mode="delta">
           <rect class="agy-tl-bg" x="${x - 3}" y="${padTop}" width="${barW + 6}" height="${plotH}" fill="transparent" rx="4"/>
           <rect class="agy-tl-hl" x="${x}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" fill="${fill}" rx="3"/>
           <text x="${x + barW / 2}" y="${svgH - 6}" text-anchor="middle" fill="var(--text-dim)" font-size="9.5">${state.granularity === 'turn' ? 'T' + r.turn : '#' + r.seq}</text>
@@ -716,7 +730,15 @@
       const gap = 8;
       const w = Math.max(420, items.length * (barW + gap) + 32);
       const maxTotal = Math.max(1, ...items.map((r) => (focus ? (r[focus] || 0) : r.total)));
-      const maxDur = Math.max(1, ...items.map((r) => r.durationMs || 0));
+      const curveMetric = state.metricCurve || 'none';
+      const metricValOf = (r) => {
+        if (curveMetric === 'duration') return r.durationMs || 0;
+        if (curveMetric === 'throughput') return r.throughput || 0;
+        if (curveMetric === 'cache') return typeof r.cacheHitRate === 'number' ? r.cacheHitRate : 0;
+        return 0;
+      };
+      const maxMetric = curveMetric === 'cache' ? 100 : Math.max(1, ...items.map(metricValOf));
+      const metricColor = curveMetric === 'throughput' ? '#06b6d4' : (curveMetric === 'cache' ? '#10b981' : '#f59e0b');
 
       let bars = `<line x1="10" y1="${padTop + plotH}" x2="${w - 10}" y2="${padTop + plotH}" stroke="var(--border-l1)" stroke-width="1"/>`;
       const durPts = [];
@@ -748,13 +770,13 @@
             <text x="${x + barW / 2}" y="14" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="700" pointer-events="none">${icon}</text>`;
         }
 
-        if (r.durationMs > 0) {
-          const dy = padTop + plotH - (r.durationMs / maxDur) * (plotH * 0.85);
+        const mv = metricValOf(r);
+        if (curveMetric !== 'none' && mv > 0) {
+          const dy = padTop + plotH - (mv / maxMetric) * (plotH * 0.85);
           durPts.push(`${(x + barW / 2).toFixed(1)},${dy.toFixed(1)}`);
         }
 
-        const tip = `Step #${r.seq} (Turn ${r.turn}) · ${fmtTok(r.total)} tok · Δ ${r.delta >= 0 ? '+' : ''}${fmtTok(r.delta)} · Cache ${r.cacheHitRate ?? '-'}% · ${fmtMs(r.durationMs)}`;
-        bars += `<g class="agy-tl-bar-group ${isPinned ? 'pinned' : ''}" data-pin-seq="${r.seq}" data-tip="${esc(tip)}">
+        bars += `<g class="agy-tl-bar-group ${isPinned ? 'pinned' : ''}" data-pin-seq="${r.seq}" data-step-tip="${r.seq}" data-step-mode="total">
           <rect class="agy-tl-bg" x="${x - 3}" y="${padTop}" width="${barW + 6}" height="${plotH}" fill="${isPinned ? 'rgba(99,102,241,0.16)' : 'transparent'}" rx="4"/>
           ${segs}
           ${isPinned ? `<rect class="agy-tl-hl" x="${x}" y="${topY.toFixed(1)}" width="${barW}" height="${totH.toFixed(1)}" fill="none" rx="2"/>` : ''}
@@ -764,8 +786,8 @@
       }
 
       let durSvg = '';
-      if (state.showDur && durPts.length > 1) {
-        durSvg = `<polyline points="${durPts.join(' ')}" fill="none" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="4 2" opacity="0.85" pointer-events="none"/>`;
+      if (curveMetric !== 'none' && durPts.length > 1) {
+        durSvg = `<polyline points="${durPts.join(' ')}" fill="none" stroke="${metricColor}" stroke-width="1.6" stroke-dasharray="4 2" opacity="0.88" pointer-events="none"/>`;
       }
       chartHtml = `<div class="agy-tl-scroll"><svg class="agy-tl-svg" width="${w}" height="${svgH}" viewBox="0 0 ${w} ${svgH}">${bars}${durSvg}</svg></div>`;
     }
@@ -796,7 +818,12 @@
             <button class="agy-seg-btn ${state.tlMode === 'delta' ? 'active' : ''}" data-tlmode="delta">${esc(t('modeDelta'))}</button>
             <button class="agy-seg-btn ${state.tlMode === 'overview' ? 'active' : ''}" data-tlmode="overview">${esc(t('modeOverview'))}</button>
           </div>
-          ${state.tlMode === 'total' ? `<button class="agy-chip ${state.showDur ? 'active' : ''}" data-action="toggle-dur">⏱ ${esc(t('durCurve'))}</button>` : ''}
+          ${state.tlMode === 'total' ? `<select class="agy-select" id="tl-metric-pick" style="padding:2px 6px;font-size:11px">
+            <option value="none" ${state.metricCurve === 'none' ? 'selected' : ''}>${esc(t('metricNone'))}</option>
+            <option value="duration" ${state.metricCurve === 'duration' ? 'selected' : ''}>⏱ ${esc(t('metricDuration'))}</option>
+            <option value="throughput" ${state.metricCurve === 'throughput' ? 'selected' : ''}>⚡ ${esc(t('metricThroughput'))}</option>
+            <option value="cache" ${state.metricCurve === 'cache' ? 'selected' : ''}>🎯 ${esc(t('metricCache'))}</option>
+          </select>` : ''}
           ${isOverviewZoomed ? `<button class="agy-chip active" data-action="reset-zoom">🔍 ${esc(ovZoomLabel)} · ${esc(t('resetZoom'))} ✕</button>` : ''}
           ${state.pinnedSeq ? `<button class="agy-chip" data-action="unpin">✕ ${esc(t('currentView'))}</button>` : ''}
         </div>
@@ -805,10 +832,12 @@
       ${chartHtml}
       <div class="agy-brief-box">
         <div class="agy-brief-meta">
-          <span><b>Step #${activeReq.seq}</b> (Turn ${activeReq.turn})</span>
-          <span>Actual Prompt: <b>${fmtTok(activeReq.actualPrompt || activeReq.total)}</b></span>
+          <span><b>${state.settings.lang === 'zh' ? `第 ${activeReq.turn} 轮 · 步骤 #${activeReq.seq}` : `Turn ${activeReq.turn} · Step #${activeReq.seq}`}</b></span>
+          <span>Prompt: <b>${fmtTok(activeReq.actualPrompt || activeReq.total)}</b></span>
           <span>Cache: <b>${fmtTok(activeReq.cacheRead)}</b> (${activeReq.cacheHitRate ?? '-'}%)</span>
-          <span>Output: <b>${fmtTok(activeReq.outputTokens)}</b></span>
+          <span>Out: <b>${fmtTok(activeReq.outputTokens)}</b></span>
+          ${activeReq.durationMs ? `<span class="agy-pill">⏱ ${fmtMs(activeReq.durationMs)}</span>` : ''}
+          ${activeReq.throughput ? `<span class="agy-pill accent">⚡ ${activeReq.throughput} tok/s</span>` : ''}
           <span>Cost: <b>${fmtCost(activeReq.costUsd)}</b></span>
           <span>${fmtTime(activeReq.time)}</span>
         </div>
@@ -1129,6 +1158,7 @@
         <div class="agy-br-row" data-toggle-cmd="${esc(c.id)}">
           <span class="agy-pill ${pillCls}">${statusLabel}</span>
           <span class="agy-mono" style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1">${esc(c.command)}</span>
+          ${c.summary ? `<span class="agy-cmd-desc" title="${esc(c.summary)}">${esc(c.summary)}</span>` : ''}
           <span class="agy-small agy-muted">${fmtMs(c.durationMs)}</span>
           <button class="agy-chip" data-pin-seq="${c.reqSeq}" data-scroll="sec-timeline">S#${c.reqSeq}</button>
         </div>
@@ -1188,6 +1218,7 @@
         <button class="agy-chip" data-jump-file="images">🖼️ ${esc(t('images'))} ${s.stats.images}</button>
         <button class="agy-chip" data-scroll="sec-events">🗜 压缩 ${s.stats.compactions}</button>
         <button class="agy-chip" data-scroll="sec-commands">🖥️ 命令 ${s.stats.commandsRun}</button>
+        <button class="agy-chip" data-tab="fleet">🤖 ${esc(t('subagents'))} ${s.stats.subagentsSpawned || 0}</button>
       </div>
     </section>`;
 
@@ -1667,8 +1698,13 @@
           </select>
         </div>
         <div class="agy-setting-row">
-          <span>${esc(t('setDur'))}</span>
-          <input type="checkbox" data-set-bool="showDurationCurve" ${st.showDurationCurve ? 'checked' : ''}/>
+          <span>${esc(t('setMetricCurve'))}</span>
+          <select class="agy-select" data-set="defaultMetricCurve">
+            <option value="none" ${(st.defaultMetricCurve || 'duration') === 'none' ? 'selected' : ''}>${esc(t('metricNone'))}</option>
+            <option value="duration" ${(st.defaultMetricCurve || 'duration') === 'duration' ? 'selected' : ''}>${esc(t('metricDuration'))}</option>
+            <option value="throughput" ${st.defaultMetricCurve === 'throughput' ? 'selected' : ''}>${esc(t('metricThroughput'))}</option>
+            <option value="cache" ${st.defaultMetricCurve === 'cache' ? 'selected' : ''}>${esc(t('metricCache'))}</option>
+          </select>
         </div>
         <div class="agy-setting-row">
           <span>${esc(t('setAutoRefresh'))}</span>
@@ -1676,7 +1712,7 @@
         </div>
       </div>
       <div class="agy-small agy-muted" style="margin-top:12px">
-        AGY Context v1.2.0 · Ported for Google Antigravity from <b>bowenliang123/dsh-context</b> (Apache-2.0)
+        AGY Context v1.3.0 · Ported for Google Antigravity from <b>bowenliang123/dsh-context</b> (Apache-2.0)
       </div>
     </section>`;
   }
@@ -1788,6 +1824,13 @@
   function bindInputs() {
     const pick = document.getElementById('session-picker');
     if (pick) pick.onchange = (e) => void selectSession(e.target.value);
+
+    const metricPick = document.getElementById('tl-metric-pick');
+    if (metricPick) metricPick.onchange = (e) => {
+      state.metricCurve = e.target.value;
+      state.tlSkipAnim = true;
+      render();
+    };
 
     const stepPick = document.getElementById('browser-step-pick');
     if (stepPick) stepPick.onchange = (e) => {
@@ -2061,6 +2104,7 @@
       state.settings = res.settings;
       if (patch.defaultGranularity) state.granularity = patch.defaultGranularity;
       if (patch.defaultTimelineMode) state.tlMode = patch.defaultTimelineMode;
+      if (patch.defaultMetricCurve) state.metricCurve = patch.defaultMetricCurve;
       if (patch.showDurationCurve !== undefined) state.showDur = patch.showDurationCurve;
       if (patch.defaultRange) state.ovRange = patch.defaultRange;
       applyTheme();
@@ -2071,21 +2115,64 @@
     }
   });
 
-  // Hover Tooltip
+  // Hover Tooltip (supports both plain data-tip and rich structured data-step-tip cards)
   const tipEl = document.getElementById('hover-tip');
+  function buildStepTipHtml(seq, mode) {
+    const reqs = state.session && state.session.requests;
+    const r = reqs && reqs.find((x) => x.seq === seq);
+    if (!r) return '';
+    const title = state.settings.lang === 'zh'
+      ? `第 ${r.turn} 轮 · 步骤 #${r.seq}`
+      : `Turn ${r.turn} · Step #${r.seq}`;
+    const dStr = `${r.delta >= 0 ? '+' : ''}${fmtTok(r.delta)}`;
+    const tools = (r.brief && Array.isArray(r.brief.toolNames) && r.brief.toolNames.length > 0)
+      ? r.brief.toolNames.slice(0, 5).join(', ')
+      : '';
+    let previews = '';
+    if (r.isTurnOpener && r.brief && r.brief.user) {
+      previews += `<div class="agy-tip-preview"><b>User</b>${esc(r.brief.user)}</div>`;
+    }
+    if (r.brief && r.brief.thinking) {
+      previews += `<div class="agy-tip-preview"><b>Thinking</b>${esc(r.brief.thinking)}</div>`;
+    }
+    if (tools) {
+      previews += `<div class="agy-tip-preview"><b>Tools</b>${esc(tools)}</div>`;
+    } else if (r.brief && r.brief.response) {
+      previews += `<div class="agy-tip-preview"><b>Resp</b>${esc(r.brief.response)}</div>`;
+    }
+    return `<div class="agy-tip-head"><span>${esc(title)}</span><span>${mode === 'delta' ? 'Δ ' + dStr : fmtTok(r.total)}</span></div>
+      <div class="agy-tip-metrics">
+        <span>Prompt <b>${fmtTok(r.actualPrompt || r.total)}</b></span>
+        <span>Δ <b>${dStr}</b></span>
+        <span>Cache <b>${r.cacheHitRate ?? '-'}%</b></span>
+        ${r.durationMs ? `<span>⏱ <b>${fmtMs(r.durationMs)}</b></span>` : ''}
+        ${r.throughput ? `<span>⚡ <b>${r.throughput} tok/s</b></span>` : ''}
+      </div>${previews}`;
+  }
+
   document.addEventListener('mousemove', (e) => {
-    const el = e.target.closest ? e.target.closest('[data-tip]') : null;
+    const stepEl = e.target.closest ? e.target.closest('[data-step-tip]') : null;
+    const el = stepEl || (e.target.closest ? e.target.closest('[data-tip]') : null);
     if (!el) {
       tipEl.classList.remove('show');
       return;
     }
-    tipEl.textContent = el.getAttribute('data-tip');
+    if (stepEl) {
+      const seq = parseInt(stepEl.getAttribute('data-step-tip'), 10);
+      const html = buildStepTipHtml(seq, stepEl.getAttribute('data-step-mode') || 'total');
+      if (!html) { tipEl.classList.remove('show'); return; }
+      tipEl.innerHTML = html;
+    } else {
+      tipEl.textContent = el.getAttribute('data-tip');
+    }
     tipEl.classList.add('show');
     const pad = 12;
+    const tipW = tipEl.offsetWidth || 280;
+    const tipH = tipEl.offsetHeight || 80;
     let x = e.clientX + pad;
     let y = e.clientY + pad;
-    if (x + 280 > window.innerWidth) x = Math.max(8, e.clientX - 280);
-    if (y + 60 > window.innerHeight) y = Math.max(8, e.clientY - 52);
+    if (x + tipW > window.innerWidth - 8) x = Math.max(8, e.clientX - tipW - pad);
+    if (y + tipH > window.innerHeight - 8) y = Math.max(8, e.clientY - tipH - pad);
     tipEl.style.left = `${x}px`;
     tipEl.style.top = `${y}px`;
   });
@@ -2129,6 +2216,7 @@
         state.ovRange = sRes.settings.defaultRange || '30d';
         state.granularity = sRes.settings.defaultGranularity || 'step';
         state.tlMode = sRes.settings.defaultTimelineMode || 'total';
+        state.metricCurve = sRes.settings.defaultMetricCurve || (sRes.settings.showDurationCurve === false ? 'none' : 'duration');
         state.showDur = sRes.settings.showDurationCurve !== false;
       }
     } catch {}
